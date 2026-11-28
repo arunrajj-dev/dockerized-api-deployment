@@ -1,0 +1,54 @@
+services:
+  api:
+    image: ${API_IMAGE:?Select a prebuilt API image tag or digest}
+    pull_policy: missing
+    init: true
+    environment:
+      NODE_ENV: production
+      PGHOST: db
+      PGDATABASE: tasks
+      PGUSER: tasks
+      PGPASSWORD: ${PGPASSWORD:?Set PGPASSWORD in your environment file}
+      OPS_TOKEN: ${OPS_TOKEN:-}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+    ports:
+      - "127.0.0.1:${API_PORT:-3000}:3000"
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+    stop_grace_period: 15s
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 256m
+    cpus: 1.0
+    pids_limit: 128
+    networks: [edge, data]
+  db:
+    image: postgres:17.10-bookworm@sha256:9b18b78397054fce88a9552e9d5a3ad5bb7fd258c5b3cc1c5028e46373d6ea8f
+    environment:
+      POSTGRES_DB: tasks
+      POSTGRES_USER: tasks
+      POSTGRES_PASSWORD: ${PGPASSWORD:?Set PGPASSWORD in your environment file}
+    healthcheck:
+      test:
+        [
+          CMD-SHELL,
+          "pg_isready -h 127.0.0.1 -U $$POSTGRES_USER -d $$POSTGRES_DB",
+        ]
+      interval: 3s
+      timeout: 2s
+      retries: 20
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    restart: unless-stopped
+    mem_limit: 512m
+    cpus: 1.0
+    networks: [data]
+volumes:
+  pgdata:
+networks:
+  edge:
+  data:
+    internal: true

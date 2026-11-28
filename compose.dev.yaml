@@ -1,0 +1,8 @@
+# Host-side development only. Use with compose.yaml.
+services:
+  db:
+    ports:
+      - "127.0.0.1:${HOST_PGPORT:-55432}:5432"
+networks:
+  data:
+    internal: false

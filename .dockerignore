@@ -1,0 +1,15 @@
+**
+!package.json
+!package-lock.json
+!tsconfig*.json
+!src/
+!src/**
+!database/
+!database/migrations/
+!database/migrations/*.sql
+!docker/
+!docker/healthcheck.js
+**/.env*
+**/*.pem
+**/*.key
+**/secrets/
