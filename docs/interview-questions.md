@@ -6,6 +6,8 @@
 
 **2-minute explanation.** Docker Engine runs Linux containers using namespaces, cgroups and a layered filesystem. Docker Desktop runs that engine in a VM on Windows.
 
+On Linux, the engine allocates a network namespace, attaches the filesystem and starts the configured process. You can inspect those settings with the client while the process runs. Stopping it makes the container stop even if the filesystem still exists. Docker Desktop adds a Linux VM boundary on Windows, so the reported engine platform can differ from the host shell platform.
+
 ```
 docker version
 ```
@@ -23,6 +25,8 @@ docker version
 **30-second answer.** An image is the template. A container is a running or stopped instance.
 
 **2-minute explanation.** The image contains immutable filesystem layers and config. Each container receives a writable layer, assigned networks and runtime variables.
+
+The image can be selected by tag or digest, then a container receives its own process, network addresses and writable storage. For an API redeploy, Docker can use the same image layers while creating a new container with new environment settings. The database uses a separate volume to keep state independent of both artifacts. Compare image configuration with container configuration to see which runtime settings were applied.
 
 ```
 docker image inspect task-api:local
@@ -42,6 +46,8 @@ docker image inspect task-api:local
 
 **2-minute explanation.** The builder evaluates instructions such as FROM, COPY and RUN against the build context. CMD and USER record defaults for the eventual process.
 
+Build the educational file with the repository root as the context because the manifests and source live there. The path supplied with the file option picks the instructions and leaves the build context unchanged. Package installation and TypeScript compilation run during image construction. The exec-form command becomes the container's default command and handles signals directly.
+
 ```
 docker build -f examples/dockerfiles/Dockerfile.basic -t task-api:basic .
 ```
@@ -59,6 +65,8 @@ docker build -f examples/dockerfiles/Dockerfile.basic -t task-api:basic .
 **30-second answer.** The base is the starting filesystem and runtime configuration.
 
 **2-minute explanation.** The educational image and production build stage use slim Node.js images. The runtime uses a distroless Node.js image pinned by OCI index digest. Docker selects the requested platform manifest.
+
+The tag makes the selected release readable and the digest identifies the manifest bytes. A multi-architecture index records a manifest for each platform, so different architectures can use different payloads under one index. The build and runtime stages use the same Debian generation for compatibility. Upgrade the base deliberately and rerun tests and scanning against the newly built app artifact.
 
 ```
 docker buildx imagetools inspect node:26.13.1-trixie-slim
@@ -78,6 +86,8 @@ docker buildx imagetools inspect node:26.13.1-trixie-slim
 
 **2-minute explanation.** A filesystem instruction can add a layer. Later layers overlay it. Removing a file in a later layer hides it while earlier bytes remain stored.
 
+The client can transfer only missing layers when pulling an artifact whose base is already cached. Container writes go to a writable overlay rather than changing shared image bytes. An API response can change when the new image is run with a different database, even though its application layers are identical. The engine can remove a stopped container independently of the local image reference.
+
 ```
 docker history task-api:local
 ```
@@ -95,6 +105,8 @@ docker history task-api:local
 **30-second answer.** BuildKit reuses steps when their instruction and relevant inputs still match.
 
 **2-minute explanation.** The manifests change less often than source, so the Dockerfile installs packages before copying source. The cache mount separately keeps downloaded npm tarballs.
+
+With the benchmark, inspect plain BuildKit output alongside wall-clock time to tell a layer hit from a merely fast install. A source-only change reruns TypeScript compilation while retaining npm installation and production pruning. A dependency change invalidates the manifest copy and both downstream branches. Keep the download cache in scope when comparing builds because an uncached layer can still use previously downloaded npm packages.
 
 ```
 node scripts/benchmark.mjs
@@ -114,6 +126,8 @@ node scripts/benchmark.mjs
 
 **2-minute explanation.** The dependency stage feeds TypeScript compilation and production dependency pruning. The runtime only copies the output it needs.
 
+One build layer runs npm ci against both committed manifests. The compile stage and production pruning stage can branch from it independently. The runtime copies the pruned module tree, compiled JavaScript, migration and probe. The final stage uses a base without a shell or package manager, so diagnostic commands use the Node binary directly. Build-time tools remain available to the earlier stages.
+
 ```
 docker build --target build -t task-api:build-stage .
 ```
@@ -131,6 +145,8 @@ docker build --target build -t task-api:build-stage .
 **30-second answer.** It limits what the Docker client sends as build context.
 
 **2-minute explanation.** The repository uses an allowlist so source, manifests and migrations are available while generated output, Git history and local environment files are excluded.
+
+The context contains paths relative to the final argument of docker build. It gives COPY a finite, explicit set of inputs and lets the client filter files before they reach the builder. In this repository the migration and health probe are runtime inputs, so they have exceptions to the deny-by-default policy. A copied source directory still needs to avoid secrets, and common credential file patterns are explicitly excluded.
 
 ```
 docker build --progress=plain -t task-api:local .
@@ -150,6 +166,8 @@ docker build --progress=plain -t task-api:local .
 
 **2-minute explanation.** npm ci fails if the manifest and lockfile disagree, without rewriting either. Use the same Node major and package manager configuration across build and CI where possible.
 
+Clean installation avoids state from an existing node_modules directory. Platform-specific optional dependencies can differ between Windows and Linux even with the same lockfile, which is why the container install runs inside a Linux build stage. Cache the downloaded archives rather than copying host dependencies. Run the compiled app and container checks after lockfile updates so shape and platform changes are tested.
+
 ```
 npm ci
 ```
@@ -167,6 +185,8 @@ npm ci
 **30-second answer.** It reduces the filesystem and process privileges available to the API.
 
 **2-minute explanation.** The runtime uses the distroless nonroot account (UID 65532), and Compose drops capabilities while blocking escalation. Root-owned files are readable by the process.
+
+Distroless config sets UID and GID to 65532, so the default process has regular user privileges. Compose further removes Linux capabilities and marks the root filesystem read-only. Distinguish the image identity from Compose policy because `docker run` without Compose can still have a writable layer. A user who owns a writable volume may write to it even without root privileges.
 
 ```
 docker run --rm --entrypoint /nodejs/bin/node task-api:local -p "process.getuid()"
@@ -186,6 +206,8 @@ docker run --rm --entrypoint /nodejs/bin/node task-api:local -p "process.getuid(
 
 **2-minute explanation.** The YAML files describe images or builds, networks, volumes, dependencies, environment and health checks. Different projects get different resource identities.
 
+Compose config brings up the data bridge, edge bridge and named volume in the same project. `depends_on` waits for the PostgreSQL health check. The API applies a migration and the Docker readiness probe then confirms the schema is usable. Use the development override for a loopback database port or the production file to select a previously built artifact.
+
 ```
 docker compose up -d --build --wait
 ```
@@ -203,6 +225,8 @@ docker compose up -d --build --wait
 **30-second answer.** A Dockerfile builds an image. Compose configures a running stack.
 
 **2-minute explanation.** The Dockerfile creates the reusable API artifact; compose.prod.yaml selects a prebuilt image and supplies secrets, ports and a volume.
+
+`docker build` can run without a configured database because the Dockerfile only packages application files and dependencies. Compose injects runtime variables when the API container is created and binds the configured port into the host. It also decides whether to build an image locally or use the requested prebuilt reference. Build metadata such as application version is independent of the password supplied when deploying.
 
 ```
 docker compose -f compose.prod.yaml config --quiet
@@ -222,6 +246,8 @@ docker compose -f compose.prod.yaml config --quiet
 
 **2-minute explanation.** Compose registers db on the data bridge. The API connects to db:5432 and only the API's loopback port is published on the host.
 
+DNS records follow service endpoints as containers are recreated. The API belongs to both networks so it can reach PostgreSQL and receive local traffic, while Prometheus uses the edge network for scrapes. PostgreSQL's health check runs inside the database container. For connectivity debugging, test DNS and application readiness from the same namespace and verify that both services belong to the expected project.
+
 ```
 docker compose exec api /nodejs/bin/node -e 'require("node:dns").lookup("db",console.log)'
 ```
@@ -239,6 +265,8 @@ docker compose exec api /nodejs/bin/node -e 'require("node:dns").lookup("db",con
 **30-second answer.** Each container has its own loopback interface.
 
 **2-minute explanation.** A PostgreSQL connection to localhost from the API targets the API network namespace. Use the db service name on the shared network.
+
+Address selection depends on where the client runs. The host development process connects to the published loopback port, while the Compose API uses service DNS and the default internal port. The PostgreSQL container uses its own loopback listener for its health check. Checking the port with Docker from the host establishes the mapping before investigating application credentials.
 
 ```
 docker compose exec api /nodejs/bin/node -p "process.env.PGHOST"
@@ -258,6 +286,8 @@ docker compose exec api /nodejs/bin/node -p "process.env.PGHOST"
 
 **2-minute explanation.** Compose mounts pgdata at PostgreSQL's data directory. Removing or replacing a container leaves the named volume available under the same project.
 
+A named volume can be shared by replacement containers and inspected independently of the container that mounts it. In this project Compose prefixes its resource name with the project identity. The data lives at PostgreSQL's version-specific data directory. A database backup should use a logical export or a storage snapshot with appropriate consistency guarantees, depending on the recovery plan.
+
 ```
 docker volume ls --filter name=pgdata
 ```
@@ -275,6 +305,8 @@ docker volume ls --filter name=pgdata
 **30-second answer.** Mount its data directory on a named volume and test backup and restore.
 
 **2-minute explanation.** PostgreSQL 17 in this repository writes to /var/lib/postgresql/data. Recreate the database container and query the same row after readiness returns.
+
+Start with a logical dump and restore it into a fresh project, confirm a known task and then measure the elapsed recovery time. Reusing a named volume generally assumes the PostgreSQL data format is compatible. For a major upgrade, plan a supported migration such as export and restore or pg_upgrade. The API image rollback leaves the database server and its data format in place.
 
 ```
 docker compose up -d --force-recreate --wait
@@ -294,6 +326,8 @@ docker compose up -d --force-recreate --wait
 
 **2-minute explanation.** The stack bind-mounts the read-only Prometheus config and uses a volume for database files. The volume identity follows the Compose project.
 
+The named volume can be reused under the same Compose project and Docker chooses where to store it. The Prometheus bind mount resolves against checked-in configuration on the host, so the file path and permissions matter when moving the stack. Read-only bind mounts make sense for process configuration. An operator can still change the source file from the host and roll out that change deliberately.
+
 ```
 docker inspect --format '{{json .Mounts}}' CONTAINER
 ```
@@ -311,6 +345,8 @@ docker inspect --format '{{json .Mounts}}' CONTAINER
 **30-second answer.** EXPOSE records metadata. Publishing forwards traffic from a host socket.
 
 **2-minute explanation.** The API image declares 3000. Compose publishes loopback host traffic to that port; db:5432 remains reachable on its bridge.
+
+The container can listen on port 3000 without publishing it. The host binding specifies both the local address and the host port, and traffic routes to the container port. A service inside the Compose bridge uses the container port directly. In the verification script an ephemeral host port avoids conflicts between disposable projects and is resolved with docker compose port.
 
 ```
 docker compose port api 3000
@@ -330,6 +366,8 @@ docker compose port api 3000
 
 **2-minute explanation.** Compose uses an env file for interpolation and explicitly passes values to containers. Node validates ports, log level and credentials before listening.
 
+An environment file used by Compose provides inputs for substitutions. The services' environment blocks decide which values get passed to the process. Node treats a malformed port or absent secret as a startup error and the structured log identifies variable names only. The host command can load its own .env file while the CI job passes variables directly from a disposable database service.
+
 ```
 docker compose --env-file .env config --quiet
 ```
@@ -347,6 +385,8 @@ docker compose --env-file .env config --quiet
 **30-second answer.** Keep them out of source and image layers, and scope them to the runtime identity.
 
 **2-minute explanation.** Local development reads ignored environment files. Registry authentication uses GITHUB_TOKEN in GitHub Actions. Use operational secret stores and a narrower runtime database role on shared infrastructure.
+
+Application needs and release needs differ. The app requires a database credential, while the publish job needs package write permission only after checks. Keep those contexts separate and validate configuration without printing values. Docker image metadata and history may expose build arguments, so build-time credentials belong in a temporary BuildKit secret mount when a real build requires one.
 
 ```
 docker login ghcr.io -u YOUR_USERNAME --password-stdin
@@ -366,6 +406,8 @@ docker login ghcr.io -u YOUR_USERNAME --password-stdin
 
 **2-minute explanation.** Docker executes the Node readiness script, applies a timeout and records health after repeated failures. Inspect the health history when the probe fails.
 
+The probe runs on a schedule and exits nonzero if it receives an unsuccessful response or times out. The Docker engine records successive results and applies the configured retry threshold. A readiness failure can occur even while the API still responds to liveness. Compose waits on health when bringing the stack up, which prevents an immediately unavailable app from being treated as a successful deployment.
+
 ```
 docker inspect --format '{{json .State.Health}}' CONTAINER
 ```
@@ -383,6 +425,8 @@ docker inspect --format '{{json .State.Health}}' CONTAINER
 **30-second answer.** Liveness checks process responsiveness. Readiness checks whether it should serve traffic.
 
 **2-minute explanation.** The API stays live during a database outage and returns 503 for readiness. Restarting on every database outage can amplify an incident.
+
+Readiness can also fail if pool acquisition is saturated or if the expected task table is absent. Acquisition and query timeouts bound how long a dependency check can wait. When draining begins the service stops accepting new connections. In a multi-instance deployment, a proxy can use readiness to avoid unhealthy backends while letting the process recover its dependencies.
 
 ```
 curl -i http://127.0.0.1:3000/health/ready
@@ -402,6 +446,8 @@ curl -i http://127.0.0.1:3000/health/ready
 
 **2-minute explanation.** The API listens for SIGTERM and SIGINT, marks itself draining, awaits HTTP close and pool.end, then forces a nonzero exit if the deadline expires.
 
+Node handles signals through registered listeners, and Docker's exec-form command ensures the process receives the stop signal. Closing the HTTP server prevents new connections and lets existing responses finish before the pool closes. Requests that exceed the application deadline can be interrupted. The container grace period should leave enough time for the application's timer to expire and emit its structured failure log.
+
 ```
 docker compose stop api
 ```
@@ -419,6 +465,8 @@ docker compose stop api
 **30-second answer.** CI checks every change. Delivery packages and promotes tested artifacts.
 
 **2-minute explanation.** Actions runs static checks, unit and database tests, image builds and container verification. A version-tag workflow reruns checks and pushes a scanned image.
+
+The workflow exercises TypeScript, validation, PostgreSQL and container behavior before promoting an image. Container tests catch problems with runtime users, missing files, networking and probe failures that a Node unit suite would miss. Continuous delivery creates a versioned artifact ready to deploy, while the deployment script remains an explicit operation that selects a digest and waits for readiness.
 
 ```
 git tag -a v1.0.0 -m 'Release 1.0.0'
@@ -438,6 +486,8 @@ git tag -a v1.0.0 -m 'Release 1.0.0'
 
 **2-minute explanation.** CI runs on PRs and main pushes and is reusable by the tag workflow. The publish job waits for verification and alone has package write permissions.
 
+A reusable workflow lets release CI run the same checks on the exact tagged source. Pull-request and default-branch jobs have read access and use fixture database credentials. A separate publish job checks the tag and its ancestry, scans artifacts in an isolated container and then authenticates to the registry. Pinning action references makes their implementation changes visible in code review.
+
 ```
 needs: verify
 ```
@@ -455,6 +505,8 @@ needs: verify
 **30-second answer.** Start an isolated database service, wait for health and run migrations and tests.
 
 **2-minute explanation.** Actions provisions PostgreSQL with a fixture password and a random host port. Migrations create constraints. Tests create unique rows and clean up IDs they own.
+
+The project CI runner publishes the service database on a randomly assigned local port and passes that port to the test process through job context. The test migrates an isolated database, confirms repeatability, exercises null and omitted update fields and reads from another pool. Real engine behavior catches parameter type and transaction errors. A production-like test would also exercise the same migration privileges as deployment.
 
 ```
 npm run test:integration
@@ -474,6 +526,8 @@ npm run test:integration
 
 **2-minute explanation.** The tag workflow checks version and commit ancestry, builds an OCI-labeled image, scans it and pushes version and SHA references using GITHUB_TOKEN.
 
+Registry pushes upload content-addressed layers and associate a tag with the resulting manifest. The release checks that both tags within the package resolve to the same digest. A digest-based pull can then retrieve exactly that artifact. For private packages, verify package access separately from repository access and use a package-read credential on the deployment host.
+
 ```
 docker pull ghcr.io/arunrajj-dev/dockerized-api-deployment@sha256:DIGEST
 ```
@@ -491,6 +545,8 @@ docker pull ghcr.io/arunrajj-dev/dockerized-api-deployment@sha256:DIGEST
 **30-second answer.** Explicit identifiers make releases traceable, and digests pin exact registry content.
 
 **2-minute explanation.** A tag conveys release intent and is mutable at registry level unless operational controls prevent overwrites. A digest remains tied to the manifest bytes.
+
+Tags are easier to read in release notes, and full commit tags help trace what code was built. The digest is the deployment identity because any registry tag can be moved unless publication controls disallow it. In a multi-platform image the top-level digest represents an index and a platform node has its own digest. Record which identity your deployment expects.
 
 ```
 docker buildx imagetools inspect IMAGE:VERSION
@@ -510,6 +566,8 @@ docker buildx imagetools inspect IMAGE:VERSION
 
 **2-minute explanation.** Use the same Compose project to retain volumes. The test deploys A, B and an unhealthy image, then returns to A and checks the original task.
 
+If B has already changed the schema, A must still read and write with that schema for image rollback to be safe. Use additive migrations and keep rollback candidates available in the registry. Verify readiness and a stable task after the swap, because a green process can still serve the wrong project or a fresh database. Document irreversible changes with a tested recovery plan.
+
 ```
 node scripts/local.mjs rollback taskapi-local .env task-api:rehearsal-a
 ```
@@ -527,6 +585,8 @@ node scripts/local.mjs rollback taskapi-local .env task-api:rehearsal-a
 **30-second answer.** Use structured logs for individual requests and metrics for trends.
 
 **2-minute explanation.** JSON logs include correlation IDs and route templates. Prometheus scrapes counters, latency histograms, uptime, memory and event loop stats.
+
+Request counters and latency distributions make it possible to compare throughput and tail latency without storing request bodies. Database check failures explain a class of readiness outages. Logs help correlate a specific request through the response header. In memory metrics reset when containers are replaced, so scrape them externally if historical comparisons matter.
 
 ```
 docker compose --profile monitoring up -d --wait
@@ -546,6 +606,8 @@ docker compose --profile monitoring up -d --wait
 
 **2-minute explanation.** Check which probe failed, query live and ready, confirm DB health and verify shared network and credentials. Compare image version and startup logs.
 
+Start by checking whether the process stopped, restarted or remained running with a failed health check. If live is 200 and ready is 503, inspect the database and its network path before replacing the API. Confirm which image and env variables were selected without printing secrets. Compare the Compose services and probe history against the expected deployment configuration.
+
 ```
 docker compose logs --tail 100 api db
 ```
@@ -563,6 +625,8 @@ docker compose logs --tail 100 api db
 **30-second answer.** Choose a suitable base and copy only runtime artifacts and dependencies.
 
 **2-minute explanation.** Separate build, dependency pruning and runtime stages. The production filesystem has compiled JS, SQL and production modules; the educational image retains the source and TypeScript.
+
+The education stage compiles and runs but retains build dependencies. A production stage can prune development dependencies, copy only the artifacts needed by Node and use a smaller base. Measure using comparable image metadata and the same platform. Poorly chosen copy order increases layer churn, so size and build-cache performance should be checked independently.
 
 ```
 docker image ls task-api
@@ -582,6 +646,8 @@ docker image ls task-api
 
 **2-minute explanation.** The release job uses Trivy to scan the same image later pushed. Dependency scans complement OS package analysis. Derived image data stays local during the offline scan.
 
+Run the scanner against a saved image after downloading the advisory database, so the image contents stay offline during analysis. `npm audit` provides a separate view of npm advisories. Findings in OS packages may differ in severity across vendors. Triage them with the distro and upstream reports, and record which image was scanned to support a reproducible release decision.
+
 ```
 bash scripts/scan-image.sh task-api:local
 ```
@@ -600,6 +666,8 @@ bash scripts/scan-image.sh task-api:local
 
 **2-minute explanation.** It can configure dependencies, networks and volumes, but host failure can take out every service and there is no cross-host scheduler. A single API replacement can briefly interrupt traffic.
 
+Compose keeps service and volume identities predictable and offers a simple stop, replace and wait sequence. It cannot add another host when resource limits are reached or ensure a second healthy instance receives traffic during a rollout. **Host redundancy** and **database recovery** are separate decisions. Restore tests, monitoring and a reverse proxy can extend the single-host setup without introducing a scheduler prematurely.
+
 ```
 docker compose -f compose.prod.yaml ps
 ```
@@ -617,6 +685,8 @@ docker compose -f compose.prod.yaml ps
 **30-second answer.** Deploy a known digest behind an authenticated proxy, then scale based on measured bottlenecks.
 
 **2-minute explanation.** Keep API instances stateless. Use replicas behind a reverse proxy, budget total pool connections, and plan database backup, upgrades and observability.
+
+Use persistent PostgreSQL storage and keep API sessions and data out of container memory where possible. Per-replica pool size multiplied by replica count must fit below PostgreSQL's connection budget. A proxy can spread requests and gate rollout on readiness. Scale with evidence such as CPU, connection saturation, queueing and database latency, then choose changes that remove the measured bottleneck.
 
 ```
 docker compose -f compose.prod.yaml up -d --wait
