@@ -45,7 +45,7 @@ try {
   const config = JSON.parse(
     docker(["image", "inspect", "--format", "{{json .Config}}", image]),
   );
-  assert.equal(config.User, "node");
+  assert.equal(config.User, "65532:65532");
   assert.equal(config.StopSignal, "SIGTERM");
   assert.ok(
     config.Healthcheck && config.Labels["org.opencontainers.image.revision"],
@@ -54,10 +54,10 @@ try {
     "run",
     "--rm",
     "--entrypoint",
-    "node",
+    "/nodejs/bin/node",
     image,
     "-e",
-    'if (process.getuid() === 0 || ["src","node_modules/typescript","node_modules/vitest"].some(p=>require("node:fs").existsSync(p))) process.exit(1)',
+    'if (process.getuid() !== 65532 || ["/bin/sh","/usr/local/lib/node_modules/npm","src","node_modules/typescript","node_modules/vitest"].some(p=>require("node:fs").existsSync(p))) process.exit(1)',
   ]);
   deploy("deploy", prior);
   assert.equal((await api("/health/live")).status, 200);
@@ -100,7 +100,7 @@ try {
   const badSource =
     "FROM " +
     image +
-    '\nHEALTHCHECK --interval=1s --timeout=1s --start-period=0s --retries=2 CMD ["node","-e","process.exit(1)"]\n';
+    '\nHEALTHCHECK --interval=1s --timeout=1s --start-period=0s --retries=2 CMD ["/nodejs/bin/node","-e","process.exit(1)"]\n';
   docker(["build", "-t", bad, "-"], { input: badSource });
   const failed = spawnSync(
     process.execPath,

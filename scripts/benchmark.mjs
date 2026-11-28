@@ -1,8 +1,17 @@
 import { spawnSync } from "node:child_process";
-import { appendFileSync, cpSync, mkdtempSync, rmSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import {
+  appendFileSync,
+  cpSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+const marker = randomUUID();
 const context = mkdtempSync(join(tmpdir(), "task-api-cache-"));
 const docker = (...args) => {
   const command = spawnSync("docker", args, { cwd: context, stdio: "inherit" });
@@ -33,8 +42,15 @@ try {
   }
   measure("Uncached layers (npm download cache may be warm)", "--no-cache");
   measure("Unchanged rebuild");
-  appendFileSync(join(context, "src/app.ts"), "\n// Cache experiment\n");
+  appendFileSync(
+    join(context, "src/app.ts"),
+    "\n// Cache experiment " + marker + "\n",
+  );
   measure("Source-only change");
+  const base = readFileSync(join(context, "Dockerfile"), "utf8").match(
+    /^FROM (\S+) AS deps$/m,
+  )?.[1];
+  if (!base) throw new Error("Unable to identify dependency stage base image");
   docker(
     "run",
     "--rm",
@@ -42,7 +58,7 @@ try {
     "type=bind,src=" + context + ",dst=/work",
     "-w",
     "/work",
-    "node:26.13.1-bookworm-slim@sha256:0042e17d232a87a2cd485be1da7900fca4d10a4ad11b29e9285da1d2e54798c9",
+    base,
     "npm",
     "install",
     "--package-lock-only",
@@ -50,6 +66,10 @@ try {
     "--ignore-scripts",
     "is-number@7.0.0",
   );
+  const manifestPath = join(context, "package.json");
+  const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
+  manifest.description = "Temporary dependency experiment " + marker;
+  writeFileSync(manifestPath, JSON.stringify(manifest, null, 2) + "\n");
   measure("Manifest and lockfile change");
 } finally {
   rmSync(context, { recursive: true, force: true });

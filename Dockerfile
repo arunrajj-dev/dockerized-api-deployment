@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183
-FROM node:26.13.1-bookworm-slim@sha256:0042e17d232a87a2cd485be1da7900fca4d10a4ad11b29e9285da1d2e54798c9 AS deps
+FROM node:26.13.1-trixie-slim@sha256:abe7e5a82b61a8ef67b315b85497c9e65173387ccf2f4a029248184b8e020be5 AS deps
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN --mount=type=cache,target=/root/.npm npm ci
@@ -12,7 +12,7 @@ RUN npm run build
 FROM deps AS production-deps
 RUN npm prune --omit=dev --offline --no-audit
 
-FROM node:26.13.1-bookworm-slim@sha256:0042e17d232a87a2cd485be1da7900fca4d10a4ad11b29e9285da1d2e54798c9 AS runtime
+FROM gcr.io/distroless/nodejs26-debian13:nonroot@sha256:a84242e747fbb5aaaa0180c273b6f7130ca34b3300082192ef58eea96089eb3c AS runtime
 WORKDIR /app
 ARG APP_VERSION=1.0.0
 ARG APP_REVISION=local
@@ -26,8 +26,9 @@ COPY --from=build /app/dist ./dist
 COPY package.json ./
 COPY database/migrations ./database/migrations
 COPY docker/healthcheck.js ./healthcheck.js
-USER node
+USER 65532:65532
 EXPOSE 3000
 STOPSIGNAL SIGTERM
-HEALTHCHECK --interval=5s --timeout=5s --start-period=10s --retries=3 CMD ["node", "healthcheck.js"]
-CMD ["node", "dist/server.js"]
+HEALTHCHECK --interval=5s --timeout=5s --start-period=10s --retries=3 CMD ["/nodejs/bin/node", "healthcheck.js"]
+ENTRYPOINT []
+CMD ["/nodejs/bin/node", "dist/server.js"]
