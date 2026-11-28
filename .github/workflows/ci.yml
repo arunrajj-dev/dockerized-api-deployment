@@ -1,0 +1,53 @@
+name: CI
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:17.10-bookworm@sha256:9b18b78397054fce88a9552e9d5a3ad5bb7fd258c5b3cc1c5028e46373d6ea8f
+        env:
+          POSTGRES_DB: tasks
+          POSTGRES_USER: tasks
+          POSTGRES_PASSWORD: ci-fixture-only
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U tasks -d tasks"
+          --health-interval 5s --health-timeout 2s --health-retries 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm run format:check
+      - run: npm test
+      - run: npm run build
+      - name: Test PostgreSQL and the host process
+        env:
+          NODE_ENV: test
+          PGPASSWORD: ci-fixture-only
+          PGPORT: ${{ job.services.postgres.ports['5432'] }}
+        run: |
+          npm run migrate
+          npm run test:integration
+          bash scripts/verify-host.sh
+      - run: docker build --build-arg APP_VERSION=0.1.0 --build-arg APP_REVISION=ci-a -t task-api:ci-a .
+      - run: docker build --build-arg APP_REVISION="$GITHUB_SHA" -t task-api:ci-b .
+      - run: docker build -f examples/dockerfiles/Dockerfile.basic -t task-api:basic .
+      - run: node tests/container/verify.mjs task-api:ci-b task-api:ci-a
