@@ -1,0 +1,11 @@
+node_modules/
+dist/
+coverage/
+.env*
+!.env.example
+*.log
+*.dump
+*.bak
+.vscode/
+.idea/
+test-results/
