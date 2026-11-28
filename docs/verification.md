@@ -19,9 +19,9 @@ Executed on November 28, 2026 using Windows, Docker Desktop 4.60.1 with its Linu
 | Development Compose operations                                    | Backup restored the original task into a fresh database. The guarded reset removed that disposable project's volume                                                    |
 | Monitoring                                                        | Prometheus 3.16.0 reported the API scrape target up                                                                                                                    |
 | Registry workflow definitions                                     | Checked locally with actionlint                                                                                                                                        |
-| Source secrets and app dependency advisories                      | Gitleaks and `npm audit --omit=dev` reported zero findings                                                                                                             |
+| Source secrets and app dependency advisories                      | Gitleaks reported zero leaks across the implementation commits and `npm audit --omit=dev` reported zero findings                                                       |
 
-Automated checks are in `tests/unit`, `tests/integration`, `tests/container/verify.mjs` and the CI workflow. Backup, restore and the monitoring profile were rehearsed against disposable projects. The troubleshooting guide includes additional independent exercises.
+Automated checks are in `tests/unit`, `tests/integration`, `tests/container/verify.mjs` and the CI workflow. Backup, restore and the monitoring profile were rehearsed against disposable projects. The troubleshooting drills were exercised on disposable container names or projects, including port collisions, a memory-limit kill, permission errors and missing registry images.
 
 ## Cache measurements
 

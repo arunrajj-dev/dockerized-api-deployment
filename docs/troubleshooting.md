@@ -14,7 +14,8 @@ Expect startup_failed and a nonzero exit. Required PGPASSWORD is missing. Set th
 ## 2. Port already in use
 
 ```sh
-docker run -d --name taskapi-drill-port -p 127.0.0.1:3000:3000 --entrypoint /nodejs/bin/node task-api:local -e 'setInterval(()=>{},1000)' ; docker compose -p taskapi-dev-drill up -d
+docker run -d --name taskapi-drill-port -p 127.0.0.1:3000:3000 --entrypoint /nodejs/bin/node task-api:local -e 'require("node:http").createServer((req,res)=>res.end("holder")).listen(3000,"0.0.0.0")'
+docker compose -p taskapi-dev-drill up -d
 docker ps --filter publish=3000
 ```
 
@@ -36,7 +37,7 @@ docker run --name taskapi-drill-dns -e PGPASSWORD=fixture -e PGHOST=no-such-db.i
 docker logs taskapi-drill-dns; docker run --rm --entrypoint /nodejs/bin/node task-api:local -e 'require("node:dns").lookup("no-such-db.invalid",console.log)'
 ```
 
-Expect DATABASE_STARTUP_FAILED; DNS lookup returns ENOTFOUND. Host name cannot resolve from that container. Use db and attach the container to the data bridge. Verify service discovery with the DNS lab.
+Expect DATABASE_STARTUP_FAILED. The DNS lookup returns ENOTFOUND. Host name cannot resolve from that container. Use db and attach the container to the data bridge. Verify service discovery with the DNS lab.
 
 ## 5. Missing or malformed environment
 
@@ -54,7 +55,7 @@ docker compose -p taskapi-dev-drill stop db
 docker compose -p taskapi-dev-drill ps; curl -i http://127.0.0.1:3000/health/ready; curl -i http://127.0.0.1:3000/health/live
 ```
 
-Expect ready HTTP 503 and API eventually unhealthy; live stays 200. Readiness query cannot reach PostgreSQL. Start db with docker compose up -d --wait db and poll readiness. Alert on sustained database and readiness errors.
+Expect ready HTTP 503 and API eventually unhealthy. Liveness stays 200. Readiness query cannot reach PostgreSQL. Start db with docker compose up -d --wait db and poll readiness. Alert on sustained database and readiness errors.
 
 ## 7. Application crash
 
@@ -68,11 +69,11 @@ Expect stack trace and exit 1. Unhandled exception terminated a Node.js process.
 ## 8. Permission errors
 
 ```sh
-docker run --name taskapi-drill-perms --entrypoint /nodejs/bin/node task-api:local -e 'require("node:fs").writeFileSync("/app/probe", "test")'
+docker run --name taskapi-drill-perms --entrypoint /nodejs/bin/node task-api:local -e 'require("node:fs").writeFileSync("/app/dist/server.js", "test")'
 docker logs taskapi-drill-perms; docker image inspect --format '{{.Config.User}}' task-api:local
 ```
 
-Expect EACCES. The runtime UID cannot write to the root-owned application directory. Write permitted ephemeral files to a dedicated mount. Keep the image read-only and configure writable paths deliberately.
+Expect EACCES. The runtime UID cannot overwrite the root-owned compiled server file. Write permitted ephemeral files to a dedicated mount. Keep the image read-only and configure writable paths deliberately.
 
 ## 9. Volume appears empty
 
